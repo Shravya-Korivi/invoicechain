@@ -27,11 +27,19 @@ const {
 } = require('./mockDrunix');
 
 const app = express();
-const JWT_SECRET = process.env.JWT_SECRET || 'invoicechain-demo-secret';
+const JWT_SECRET = process.env.JWT_SECRET || (process.env.NODE_ENV === 'production' ? '' : 'invoicechain-demo-secret');
+if (!JWT_SECRET) {
+  throw new Error('JWT_SECRET must be set when NODE_ENV=production.');
+}
+
+const allowedOrigins = (process.env.CORS_ORIGIN || 'http://localhost:5173')
+  .split(',')
+  .map((origin) => origin.trim())
+  .filter(Boolean);
 
 seedState();
 
-app.use(cors());
+app.use(cors({ origin: allowedOrigins }));
 app.use(express.json({ limit: '2mb' }));
 app.use(morgan('dev'));
 

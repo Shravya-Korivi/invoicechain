@@ -121,6 +121,10 @@ npm test
 
 Set `UMI_ENABLED=true` (the default) to connect InvoiceChain to the UMI sandbox. Set `UMI_ENABLED=false` to use the local mock adapter.
 
+For split hosting, configure the frontend build variable `VITE_API_BASE_URL` to the backend origin (for example, `https://invoicechain-api.onrender.com`). Configure the backend variable `CORS_ORIGIN` to the frontend origin (for example, `https://invoicechain.vercel.app`). `CORS_ORIGIN` accepts comma-separated origins. Local development defaults to `http://localhost:5173`.
+
+The backend requires `JWT_SECRET` when `NODE_ENV=production`; it no longer falls back to the development secret in production.
+
 Optional environment variables:
 
 ```text

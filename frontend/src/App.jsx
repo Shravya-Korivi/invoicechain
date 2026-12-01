@@ -10,6 +10,8 @@ const DEMO_USERS = [
   { email: 'admin@invoicechain.local', password: 'demo123', role: 'admin' }
 ];
 
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '');
+
 const api = {
   async request(path, options = {}) {
     const token = localStorage.getItem('invoicechain-token');
@@ -20,7 +22,7 @@ const api = {
 
     if (token) headers.Authorization = `Bearer ${token}`;
 
-    const res = await fetch(`/api${path}`, { ...options, headers });
+    const res = await fetch(`${API_BASE_URL}/api${path}`, { ...options, headers });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || 'Request failed');
     return data;
