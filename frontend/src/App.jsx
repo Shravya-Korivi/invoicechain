@@ -236,17 +236,105 @@ function OverviewPage() {
   );
 }
 
-function InvoicesPage() {
+function InvoicesPage({ user }) {
   const [invoices, setInvoices] = useState([]);
+  const [showForm, setShowForm] = useState(false);
+  const [error, setError] = useState('');
+  const [disputeReason, setDisputeReason] = useState({});
+  const [form, setForm] = useState({
+    buyerId: 'buyer-1',
+    buyerGSTIN: '27CCCCA0000C3Z3',
+    invoiceNumber: '',
+    invoiceDate: '2026-12-01',
+    dueDate: '2027-01-31',
+    currency: 'INR',
+    invoiceAmount: '250000',
+    taxAmount: '45000',
+    gstIRN: '',
+    documentReference: 'docs/invoice.pdf'
+  });
+
+  async function load() {
+    setInvoices(await api.request('/invoices'));
+  }
+
   useEffect(() => {
-    api.request('/invoices').then(setInvoices).catch(() => setInvoices([]));
+    load().catch(() => setInvoices([]));
   }, []);
 
+  function updateField(event) {
+    setForm((current) => ({ ...current, [event.target.name]: event.target.value }));
+  }
+
+  async function registerInvoice(event) {
+    event.preventDefault();
+    setError('');
+    try {
+      await api.request('/invoices', {
+        method: 'POST',
+        body: JSON.stringify({
+          ...form,
+          supplierId: user.id,
+          supplierGSTIN: user.gstin
+        })
+      });
+      setShowForm(false);
+      setForm((current) => ({ ...current, invoiceNumber: '', gstIRN: '' }));
+      await load();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function acceptInvoice(invoiceId) {
+    setError('');
+    try {
+      await api.request(`/invoices/${invoiceId}/accept`, { method: 'POST', body: '{}' });
+      await load();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function disputeInvoice(invoiceId) {
+    setError('');
+    try {
+      await api.request(`/invoices/${invoiceId}/dispute`, {
+        method: 'POST',
+        body: JSON.stringify({ reason: disputeReason[invoiceId] || 'Buyer flagged a dispute.' })
+      });
+      await load();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
   return (
+    <div className="content-stack">
+      {error && <div className="error-box">{error}</div>}
+      {showForm && (
+        <form className="page-card action-form" onSubmit={registerInvoice}>
+          <div className="section-heading"><h3>Register invoice</h3></div>
+          <div className="form-grid">
+            <label>Invoice number<input name="invoiceNumber" value={form.invoiceNumber} onChange={updateField} required /></label>
+            <label>GST IRN<input name="gstIRN" value={form.gstIRN} onChange={updateField} /></label>
+            <label>Invoice date<input type="date" name="invoiceDate" value={form.invoiceDate} onChange={updateField} required /></label>
+            <label>Due date<input type="date" name="dueDate" value={form.dueDate} onChange={updateField} required /></label>
+            <label>Amount (INR)<input type="number" name="invoiceAmount" value={form.invoiceAmount} onChange={updateField} required /></label>
+            <label>Tax (INR)<input type="number" name="taxAmount" value={form.taxAmount} onChange={updateField} required /></label>
+          </div>
+          <div className="form-actions">
+            <button type="button" className="secondary-button" onClick={() => setShowForm(false)}>Cancel</button>
+            <button type="submit" className="primary-button small">Register on UMI</button>
+          </div>
+        </form>
+      )}
     <div className="page-card">
       <div className="section-heading">
         <h3>Invoice ledger</h3>
-        <button className="primary-button small">Register invoice</button>
+        {(user.role === 'supplier' || user.role === 'admin') && (
+          <button className="primary-button small" onClick={() => setShowForm(true)}>Register invoice</button>
+        )}
       </div>
       <table className="data-table">
         <thead>
@@ -256,6 +344,7 @@ function InvoicesPage() {
             <th>Buyer</th>
             <th>Status</th>
             <th>Amount</th>
+            <th>Actions</th>
           </tr>
         </thead>
         <tbody>
@@ -266,22 +355,125 @@ function InvoicesPage() {
               <td>{invoice.buyerGSTIN}</td>
               <td><span className={`status-badge ${invoice.status.toLowerCase()}`}>{invoice.status}</span></td>
               <td>{formatCurrency(invoice.invoiceAmountPaise)}</td>
+              <td>
+                {(user.role === 'buyer' || user.role === 'admin') && invoice.status === 'ISSUED' && (
+                  <div className="table-actions">
+                    <button className="secondary-button small" onClick={() => acceptInvoice(invoice.id)}>Accept</button>
+                    <button className="danger-button small" onClick={() => disputeInvoice(invoice.id)}>Dispute</button>
+                  </div>
+                )}
+              </td>
             </tr>
           ))}
         </tbody>
       </table>
     </div>
+    </div>
   );
 }
 
-function FinancingPage() {
+function FinancingPage({ user }) {
   const [bids, setBids] = useState([]);
+  const [invoices, setInvoices] = useState([]);
+  const [error, setError] = useState('');
+  const [bidForm, setBidForm] = useState({ invoiceId: '', annualRateBps: '1000', feesPaise: '5000', advancePaise: '22000000' });
+
+  async function load() {
+    const [bidRows, invoiceRows] = await Promise.all([
+      api.request('/financiers/bids'),
+      api.request('/invoices')
+    ]);
+    setBids(bidRows);
+    setInvoices(invoiceRows);
+  }
+
   useEffect(() => {
-    api.request('/financiers/bids').then(setBids).catch(() => setBids([]));
+    load().catch(() => setError('Unable to load financing data.'));
   }, []);
 
+  async function placeBid(event) {
+    event.preventDefault();
+    setError('');
+    try {
+      await api.request(`/invoices/${bidForm.invoiceId}/offer`, {
+        method: 'POST',
+        body: JSON.stringify({
+          annualRateBps: Number(bidForm.annualRateBps),
+          feesPaise: Number(bidForm.feesPaise),
+          advancePaise: Number(bidForm.advancePaise),
+          bidExpiry: '2027-01-31T00:00:00.000Z'
+        })
+      });
+      await load();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function financeInvoice(bid) {
+    setError('');
+    try {
+      await api.request(`/invoices/${bid.invoiceId}/finance`, {
+        method: 'POST',
+        body: JSON.stringify({
+          bidId: bid.id,
+          financierId: bid.financierId,
+          financingAmountPaise: bid.privateTerms.advancePaise
+        })
+      });
+      await load();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function settleInvoice(bid) {
+    setError('');
+    try {
+      const payment = await api.request(`/invoices/${bid.invoiceId}/payment/initiate`, {
+        method: 'POST',
+        body: JSON.stringify({
+          paymentReference: `WCBDC-PAY-${Date.now()}`,
+          amountPaise: bid.privateTerms.advancePaise
+        })
+      });
+      await api.request(`/invoices/${bid.invoiceId}/payment/confirm`, {
+        method: 'POST',
+        body: JSON.stringify({
+          paymentReference: payment.paymentReference,
+          success: true,
+          message: 'Payment confirmed through UMI DvP.'
+        })
+      });
+      await load();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
   return (
-    <div className="page-card">
+    <div className="content-stack">
+      {error && <div className="error-box">{error}</div>}
+      {(user.role === 'financier' || user.role === 'admin') && (
+        <form className="page-card action-form" onSubmit={placeBid}>
+          <div className="section-heading"><h3>Place confidential bid</h3></div>
+          <div className="form-grid">
+            <label>Invoice
+              <select value={bidForm.invoiceId} onChange={(event) => setBidForm((current) => ({ ...current, invoiceId: event.target.value }))} required>
+                <option value="">Select accepted invoice</option>
+                {invoices.filter((invoice) => ['ACCEPTED', 'OFFERED'].includes(invoice.status)).map((invoice) => (
+                  <option key={invoice.id} value={invoice.id}>{invoice.invoiceNumber}</option>
+                ))}
+              </select>
+            </label>
+            <label>Annual rate (bps)<input type="number" value={bidForm.annualRateBps} onChange={(event) => setBidForm((current) => ({ ...current, annualRateBps: event.target.value }))} /></label>
+            <label>Fees (paise)<input type="number" value={bidForm.feesPaise} onChange={(event) => setBidForm((current) => ({ ...current, feesPaise: event.target.value }))} /></label>
+            <label>Advance (paise)<input type="number" value={bidForm.advancePaise} onChange={(event) => setBidForm((current) => ({ ...current, advancePaise: event.target.value }))} /></label>
+          </div>
+          <div className="form-actions"><button type="submit" className="primary-button small">Place bid</button></div>
+        </form>
+      )}
+      <div className="page-card">
       <div className="section-heading">
         <h3>Confidential bid ledger</h3>
       </div>
@@ -293,20 +485,34 @@ function FinancingPage() {
             <th>Financier</th>
             <th>Status</th>
             <th>Private terms</th>
+            <th>Actions</th>
           </tr>
         </thead>
         <tbody>
           {bids.map((bid) => (
             <tr key={bid.id}>
               <td>{bid.id}</td>
-              <td>{bid.invoiceId}</td>
+              <td>{bid.invoiceNumber || bid.invoiceId}</td>
               <td>{bid.financierId}</td>
               <td><span className="status-badge open">{bid.status}</span></td>
               <td>{bid.privateTerms?.redacted ? 'Hidden' : JSON.stringify(bid.privateTerms)}</td>
+              <td>
+                {!bid.privateTerms?.redacted && (
+                  <div className="table-actions">
+                    {bid.status === 'OPEN' && (
+                      <button className="secondary-button small" onClick={() => financeInvoice(bid)}>Finance</button>
+                    )}
+                    {bid.status === 'ACCEPTED' && (
+                      <button className="primary-button small" onClick={() => settleInvoice(bid)}>Settle DvP</button>
+                    )}
+                  </div>
+                )}
+              </td>
             </tr>
           ))}
         </tbody>
       </table>
+    </div>
     </div>
   );
 }
@@ -351,8 +557,8 @@ function AppShell() {
     <DashboardShell user={user}>
       <Routes>
         <Route path="/dashboard" element={<OverviewPage />} />
-        <Route path="/invoices" element={<InvoicesPage />} />
-        <Route path="/financing" element={<FinancingPage />} />
+        <Route path="/invoices" element={<InvoicesPage user={user} />} />
+        <Route path="/financing" element={<FinancingPage user={user} />} />
         <Route path="/audit" element={<AuditPage />} />
         <Route path="*" element={<Navigate to="/dashboard" replace />} />
       </Routes>

@@ -2,6 +2,7 @@ const express = require('express');
 const cors = require('cors');
 const morgan = require('morgan');
 const jwt = require('jsonwebtoken');
+const umi = require('./umiAdapter');
 const {
   seedState,
   createInvoice,
@@ -65,7 +66,13 @@ function requireRole(...allowedRoles) {
 }
 
 app.get('/api/health', (req, res) => {
-  res.json({ ok: true, service: 'InvoiceChain mock backend', timestamp: new Date().toISOString() });
+  res.json({
+    ok: true,
+    service: 'InvoiceChain backend',
+    ledgerMode: umi.UMI_ENABLED ? 'umi-sandbox' : 'mock',
+    umiBaseUrl: umi.UMI_ENABLED ? umi.UMI_BASE_URL : null,
+    timestamp: new Date().toISOString()
+  });
 });
 
 app.post('/api/auth/register', (req, res) => {
@@ -148,9 +155,22 @@ app.get('/api/invoices/:invoiceId/history', authMiddleware, (req, res) => {
   return res.json(history);
 });
 
-app.post('/api/invoices', authMiddleware, requireRole('supplier', 'admin'), (req, res) => {
+app.post('/api/invoices', authMiddleware, requireRole('supplier', 'admin'), async (req, res) => {
   try {
     const invoice = createInvoice(req.body);
+    const umiResult = await umi.registerInvoice(invoice);
+    if (umiResult.enabled) {
+      invoice.umi = umiResult;
+      state.events.push({
+        id: `umi-${Date.now()}`,
+        type: 'umi-invoice-registered',
+        message: `Invoice ${invoice.id} was registered on UMI sandbox.`,
+        invoiceId: invoice.id,
+        transactionId: umiResult.transactionId,
+        assetId: umiResult.assetId,
+        createdAt: new Date().toISOString()
+      });
+    }
     return res.status(201).json(invoice);
   } catch (error) {
     return res.status(400).json({ error: error.message });
@@ -206,6 +226,7 @@ app.get('/api/invoices/:invoiceId/bids', authMiddleware, (req, res) => {
     .filter((bid) => bid.invoiceId === req.params.invoiceId)
     .map((bid) => ({
       ...bid,
+      invoiceNumber: state.invoices[bid.invoiceId]?.invoiceNumber || bid.invoiceId,
       privateTerms: req.user.role === 'admin' || bid.financierId === req.user.id ? bid.privateTerms : { redacted: true }
     }));
 
@@ -250,7 +271,7 @@ app.post('/api/invoices/:invoiceId/payment/initiate', authMiddleware, (req, res)
   }
 });
 
-app.post('/api/invoices/:invoiceId/payment/confirm', authMiddleware, (req, res) => {
+app.post('/api/invoices/:invoiceId/payment/confirm', authMiddleware, async (req, res) => {
   try {
     const payment = confirmPayment({
       invoiceId: req.params.invoiceId,
@@ -258,6 +279,24 @@ app.post('/api/invoices/:invoiceId/payment/confirm', authMiddleware, (req, res) 
       success: req.body.success !== false,
       message: req.body.message || 'Payment confirmed by mock gateway.'
     });
+
+    if (req.body.success !== false) {
+      const invoice = getInvoiceById(req.params.invoiceId);
+      const umiResult = await umi.settleInvoice(invoice, payment);
+      if (umiResult.enabled) {
+        invoice.umiSettlement = umiResult;
+        state.events.push({
+          id: `umi-${Date.now()}`,
+          type: 'umi-invoice-settled',
+          message: `Invoice ${invoice.id} was settled through UMI DvP.`,
+          invoiceId: invoice.id,
+          transactionId: umiResult.transactionId,
+          settlementId: umiResult.settlementId,
+          createdAt: new Date().toISOString()
+        });
+      }
+    }
+
     return res.json(payment);
   } catch (error) {
     return res.status(400).json({ error: error.message });

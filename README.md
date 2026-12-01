@@ -117,6 +117,23 @@ npm test
 - Payment settlement is simulated, not bank-integrated.
 - This is a development demo and should not be treated as a production blockchain implementation.
 
+## UMI sandbox integration
+
+Set `UMI_ENABLED=true` (the default) to connect InvoiceChain to the UMI sandbox. Set `UMI_ENABLED=false` to use the local mock adapter.
+
+Optional environment variables:
+
+```text
+UMI_BASE_URL=https://sandbox.nfinite.in/umi5000/umi/v1/org1
+UMI_USE_CASE_ID=dvp-t2bond-001
+UMI_NETWORK_ID=mychannel
+UMI_CONTRACT=sandboxcontract
+UMI_ORG_ID=org1
+UMI_WALLET=org1@wcbdc.in
+```
+
+Invoice registration calls `ReqTransact` and `ReqIssue`. Payment confirmation calls `ReqSettle`, `ReqManage`, and `ReqQueryTxn`. UMI responses are stored with the local invoice record.
+
 ## Future improvements
 
 - Real Drunix network deployment in a Docker-capable environment

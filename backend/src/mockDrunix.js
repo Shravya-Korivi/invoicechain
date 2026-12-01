@@ -156,7 +156,13 @@ function createInvoice({ supplierId, buyerId, supplierGSTIN, buyerGSTIN, invoice
     throw new Error('Duplicate invoice: this invoice has already been registered.');
   }
 
-  const invoiceId = `INV-${new Date(invoiceDate).getFullYear()}-${String(Object.keys(state.invoices).length + 1).padStart(3, '0')}`;
+  const invoiceYear = new Date(invoiceDate).getFullYear();
+  const matchingIds = Object.keys(state.invoices)
+    .filter((id) => id.startsWith(`INV-${invoiceYear}-`))
+    .map((id) => Number(id.slice(id.lastIndexOf('-') + 1)))
+    .filter((sequence) => Number.isFinite(sequence));
+  const nextSequence = matchingIds.length ? Math.max(...matchingIds) + 1 : 1;
+  const invoiceId = `INV-${invoiceYear}-${String(nextSequence).padStart(3, '0')}`;
   const invoice = {
     id: invoiceId,
     invoiceId,
@@ -416,6 +422,7 @@ function getInvoiceHistory(invoiceId) {
 function getBidsForUser(userId, role) {
   return Object.values(state.bids).map((bid) => ({
     ...bid,
+    invoiceNumber: state.invoices[bid.invoiceId]?.invoiceNumber || bid.invoiceId,
     privateTerms: getBidVisibilityForUser(bid, userId, role)
   }));
 }

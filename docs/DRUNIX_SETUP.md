@@ -55,6 +55,18 @@ To keep the application deliverable and testable, this project includes a `MockD
 
 This adapter does not claim to run on real Drunix. It intentionally demonstrates the required lifecycle, access control, and duplicate-financing prevention model in a local sandbox.
 
+## UMI sandbox integration
+
+The backend now includes an optional UMI adapter for the live sandbox at `https://sandbox.nfinite.in/umi5000/umi/v1/org1`.
+
+It uses:
+
+- `ReqTransact` and `ReqIssue` when an invoice is registered.
+- `ReqSettle` and `ReqManage` when payment is confirmed.
+- `ReqQuery` to verify the final ledger status.
+
+Set `UMI_ENABLED=false` to bypass the sandbox and use the original local adapter.
+
 ## Important limitation
 
 The duplicate-financing prevention implemented here uses an in-process lock plus MVCC-style version checks on the invoice record. This mirrors the expected behaviour of a real Drunix network, but it is not a substitute for a production blockchain commitment model.

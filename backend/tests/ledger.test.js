@@ -10,6 +10,11 @@ const {
   calculateDiscountPaise,
   state
 } = require('../src/mockDrunix');
+const {
+  createInvoicePayload,
+  createIssuePayload,
+  createQueryPayload
+} = require('../src/umiAdapter');
 
 function getLatestBidId() {
   return Object.keys(state.bids).at(-1);
@@ -93,4 +98,27 @@ test('invoice discount calculations use integer paise arithmetic', () => {
   assert.equal(typeof discount, 'number');
   assert.ok(discount > 0);
   assert.ok(discount < principalPaise);
+});
+
+test('UMI invoice payloads contain asset, transaction, and query IDs', () => {
+  const invoice = {
+    id: 'INV-2026-001',
+    invoiceNumber: 'INV-2026-001',
+    supplierGSTIN: '27AAAAA0000A1Z5',
+    buyerGSTIN: '27CCCCA0000C3Z3',
+    invoiceAmountPaise: 25000000,
+    currency: 'INR',
+    dueDate: '2027-01-31',
+    gstIRN: 'IRN-UMI-001',
+    documentHash: 'document-hash',
+    createdAt: '2026-12-01T09:00:00.000Z'
+  };
+
+  const transact = createInvoicePayload(invoice);
+  const issue = createIssuePayload(invoice, transact.assetId);
+  const query = createQueryPayload(`TXN-INVOICE-${transact.assetId}`);
+
+  assert.equal(transact.payload.payload.transaction[0].category, 'T2BOND');
+  assert.equal(issue.payload.tokenizedAsset[0].id, transact.assetId);
+  assert.equal(query.payload.meta.payloadRequired, 'true');
 });

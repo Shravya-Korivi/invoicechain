@@ -18,4 +18,4 @@ Files created:
 
 ## Next milestone
 
-Begin implementation of the InvoiceChain mock blockchain backend and frontend components in the local workspace.
+Run final demo rehearsal and prepare the project for delivery.
